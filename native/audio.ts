@@ -107,7 +107,7 @@ export function startMusic(): void { music = true; }
 export function stopMusic(): void { music = false; }
 
 const warn = (e: unknown): void => { console.warn(`audio: ${String(e)}`); };
-/** Loads every clip at once and renders the bed and the plucks (onStart). */
+/** Loads every clip at once (onStart). The bed and the plucks render on the first update. */
 export function loadSfx(): void {
   for (const [key, names] of Object.entries(SFX)) {
     void Promise.all(names.map((n) => loadClip(`sfx/${n}.opus`).catch((e: unknown) => { console.warn(`sfx ${n}: ${e instanceof Error ? e.message : String(e)}`); return null; }))).then((loaded) => {
@@ -115,13 +115,21 @@ export function loadSfx(): void {
       if (list.length) banks.set(key, new SoundBank({ clips: list, order: "sequence", bus: key === "uiClick" ? "interface" : "effects" }));
     });
   }
-  renderBed().then((c) => { bedClip = c; }, warn);
-  renderPlucks(false).then((c) => { plucks = c; }, warn);
-  renderPlucks(true).then((c) => { layers = c; }, warn);
 }
 
 /** Each frame, once the mixer runs: the bed and the generative plucks. */
+let __bedsStarted = false;
+function startBeds(): void {
+  if (__bedsStarted) return;
+  __bedsStarted = true;
+  void (async () => {
+    renderBed().then((c) => { bedClip = c; }, warn);
+    renderPlucks(false).then((c) => { plucks = c; }, warn);
+    renderPlucks(true).then((c) => { layers = c; }, warn);
+  })();
+}
 export function update(dt: number): void {
+  startBeds();
   if (context.state !== "running") return;
   if (bedClip && !bedVoice) {
     try { bedVoice = playClip(bedClip, { bus: "music", gain: suspended ? 0 : 1, loop: true }); } catch { bedVoice = null; }
