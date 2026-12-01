@@ -12,7 +12,7 @@
     "metadataSource": "starhermit.txt",
     "createdAt": "2026-09-01T09:42:46.6421+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-11-28T15:50:33.126549+00:00",
+    "coverArtUpdatedAt": "2026-12-01T22:37:25.271498+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,9 +22,9 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-11-28T15:50:33.115416+00:00",
+      "deployedAt": "2026-12-01T22:37:25.260526+00:00",
       "externalLaunchUrl": null,
-      "engineVersion": "1.53.0",
+      "engineVersion": "1.55.0",
       "deployWarning": null
     },
     "description": "Select exposed tiles into a seven-slot tray, matching three identical symbols to clear them before the tray fills.",
@@ -36,19 +36,19 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-11-28T15:50:33.348Z",
-  "sourceCommit": "18a0bbdda12e0bcdab898c6e6e8830669f7c1f0f",
-  "bytesReceived": 1841891,
-  "archiveSha256": "ad773c39ec8012ef3633b12e2c164d78591ebfdf5d2ef4042bd6c84e1bb9c3ff",
+  "publishedAt": "2026-12-01T22:37:25.368Z",
+  "sourceCommit": "449a4f481bf3fff311afac17223f10f00eacaa79",
+  "bytesReceived": 1841897,
+  "archiveSha256": "3a07efdc631063d5a81a94ca3d0eb2052242431e1926baeb4d61605f4d0737bb",
   "indexSha256": "728ed640d7353e0abe0c143595f22fe826aeeac08e716a7aba805736665a8d10",
   "result": {
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 1841891,
+    "bytesReceived": 1841897,
     "mode": "replace",
     "filesRemoved": 0,
-    "engineVersion": "1.53.0",
+    "engineVersion": "1.55.0",
     "deployWarning": null
   },
   "liveVerification": {
