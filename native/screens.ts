@@ -33,7 +33,8 @@ import { openLocalizedOptions as __l10nOptions } from "./l10n/menu.ts";
 import { frame } from "starhermit:engine";
 import { bindings, primaryPointer, requestRebind } from "starhermit:input";
 import * as ui from "starhermit:ui";
-import { Content, Engine, type State } from "./game.ts";
+import { Content, Engine, type LevelDef, type State } from "./game.ts";
+import { symbolPackFor } from "../js/rules/symbol-packs.js";
 import { S, T, chapterName, fmtMs, levelName, playerName, symbolName, themeName, tn } from "./i18n.ts";
 import * as platform from "./platform.ts";
 import * as render from "./render.ts";
@@ -179,7 +180,7 @@ function hud(L: Layout, parts: render.Rect[]): void {
   const gauge = (): void => trayGauge(st, L.short ? 25.6 : 33.6, L.short ? 4 : 6, L.short ? 144 : L.lw - 24);
   const left = !!settings().leftHanded;
   const acts: { id: string; text: string; act: () => void; disabled?: boolean }[] = [
-    { id: "btn-undo", text: T("undo"), act: doUndo, disabled: !app.canUndo },
+    { id: "btn-undo", text: st.assists.trayTakeBack ? `${T("undo")} (${1 - st.undosUsed})` : T("undo"), act: doUndo, disabled: !app.canUndo },
     { id: "btn-hint", text: T("hint"), act: doHint, disabled: !app.canHint || app.thinking },
     { id: "btn-camera", text: T("camera"), act: () => render.resetCamera() },
     { id: "btn-pause", text: T("pause"), act: () => pauseGame() },
@@ -222,7 +223,7 @@ function hud(L: Layout, parts: render.Rect[]): void {
     const list = focusTargets();
     list.forEach((t, i) => {
       const rc = render.tileRect(t.id);
-      if (rc) ui.target(T("focusAnnounce", { symbol: symbolName(t.sym), layer: t.z + 1, i: i + 1, n: list.length }), rc, { role: "label" });
+      if (rc) ui.target(T("focusAnnounce", { symbol: symbolName(t.sym, r.level.pack), layer: t.z + 1, i: i + 1, n: list.length }), rc, { role: "label" });
     });
   }
   mirror(L, st, topH, bottomH, parts);
@@ -234,7 +235,8 @@ function trayGauge(st: State, size: number, gap: number, maxW: number): void {
   const rows = Math.ceil(st.trayCapacity / cols);
   const danger = st.tray.length >= st.trayCapacity - 2;
   const pal = settings().colorblindPalette;
-  const list = st.tray.map((e) => symbolName(e.sym)).join(", ") || T("trayEmpty");
+  const pack = app.round?.level.pack;
+  const list = st.tray.map((e) => symbolName(e.sym, pack)).join(", ") || T("trayEmpty");
   ui.id("tray-gauge").widget(T("trayAria", { n: st.tray.length, cap: st.trayCapacity, list }), {
     role: "image", size: { width: cols * size + (cols - 1) * gap, height: rows * size + (rows - 1) * gap },
     draw: (r, ws) => {
@@ -244,7 +246,7 @@ function trayGauge(st: State, size: number, gap: number, maxW: number): void {
         const x = r.x + (r.width - (inRow * sz + (inRow - 1) * g)) / 2 + (i % cols) * (sz + g), y = r.y + row * (sz + g), e = st.tray[i];
         draw.roundRect(x, y, sz, sz, 8, e ? "#3a2c1e" : "#00000073");
         draw.strokeRoundRect(x, y, sz, sz, 8, danger && !e ? token("danger") : token("edge"), 1);
-        if (e) draw.text(symbolName(e.sym).slice(0, 2), x + sz / 2, y + sz * 0.2, __l10nDrawOptions({ size: sz * 0.45, color: render.symbolColor(e.sym, pal), align: "center", weight: "bold" }));
+        if (e) draw.text(symbolName(e.sym, pack).slice(0, 2), x + sz / 2, y + sz * 0.2, __l10nDrawOptions({ size: sz * 0.45, color: render.symbolColor(e.sym, pal), align: "center", weight: "bold" }));
       }
     },
   });
@@ -275,7 +277,7 @@ function mirror(L: Layout, st: State, topH: number, bottomH: number, parts: rend
             for (const id of avail.slice(i, i + 2)) {
               const tile = byId.get(id);
               if (!tile) continue;
-              const name = symbolName(tile.sym);
+              const name = symbolName(tile.sym, app.round?.level.pack);
               const n = avail.indexOf(id);
               const color = render.symbolColor(tile.sym, pal);
               const label = T("mirrorTile", { name, i: n + 1, n: avail.length });
@@ -316,9 +318,16 @@ function menu(L: Layout, o: NonNullable<Screen>): void {
   const opening = frame().frame - app.openedFrame <= 6;
   ui.place("screen", "center", () => {
     ui.column("screen-panel", () => {
-      const iw = inner - (scroll ? 14 : 0);
+      const compactResults = L.short && o === "results";
+      const iw = inner - (scroll || compactResults ? 14 : 0);
       const body = (): void => { lastSize.set(key, ui.column(`${key}-in`, () => buildScreen(o, iw, L), { spacing: 12, width: iw, align: "center" })); };
-      if (scroll) ui.scrollArea(`${key}-scroll`, { width: inner + 6, height: maxH - 42 }, body, opening && !app.focusNext ? { scrollTo: { top: 0 } } : undefined);
+      const scrollOpts = opening && !app.focusNext ? { scrollTo: { top: 0 } } : undefined;
+      if (compactResults) {
+        const actions = lastSize.get("results-footer");
+        const footerH = actions ? actions.height / L.sc : 48;
+        ui.scrollArea(`${key}-scroll`, { width: inner + 6, height: Math.max(72, maxH - footerH - 48) }, body, scrollOpts);
+        lastSize.set("results-footer", ui.column("results-footer", () => resultsActions(inner), { width: inner, padding: { top: 6 } }));
+      } else if (scroll) ui.scrollArea(`${key}-scroll`, { width: inner + 6, height: maxH - 42 }, body, scrollOpts);
       else body();
     }, { style: "panel", width: w, spacing: 0, padding: { top: 20, bottom: 20, start: padX, end: padX } });
   });
@@ -335,7 +344,7 @@ function buildScreen(o: NonNullable<Screen>, w: number, L: Layout): void {
     case "modes": modesScreen(w); break;
     case "setup": setupScreen(w, L); break;
     case "help": helpScreen(w); break;
-    case "results": resultsScreen(w); break;
+    case "results": resultsScreen(w, !L.short); break;
     case "rename": renameScreen(w); break;
     case "pause": break;
   }
@@ -367,7 +376,7 @@ function titleScreen(w: number): void {
     if (syncKey) ui.column("badge-sync", () => ui.style(__l10nStyle("badge-dim-text")).label(T(syncKey)), { style: "badge-dim" });
   }, { spacing: 6, align: "center" });
   const p = doc.progression;
-  para(p.roundsPlayed > 0 ? T("progressLine", { done: journeyDone(), total: Content.JOURNEY.length, won: p.roundsWon, streak: doc.daily.streak }) : T("freshTable"), w, "dim", "title-progress");
+  para(p.roundsPlayed > 0 ? T("progressLine", { done: journeyDone(), total: Content.JOURNEY_TOTAL, won: p.roundsWon, streak: doc.daily.streak }) : T("freshTable"), w, "dim", "title-progress");
 }
 let renameDraft = "";
 function renameScreen(w: number): void {
@@ -412,7 +421,7 @@ function modesScreen(w: number): void {
   const n = journeyDone(), streak = platform.store.doc.daily.streak;
   cardGrid("mode-cards", [
     { id: "mode-learn", title: T("learn"), desc: T("learnDesc"), act: () => openMode("learn") },
-    { id: "mode-journey", title: T("journey"), desc: T("journeyDesc"), meta: n > 0 ? T("metaJourney", { n, total: Content.JOURNEY.length }) : "", act: () => openMode("journey") },
+    { id: "mode-journey", title: T("journey"), desc: T("journeyDesc"), meta: n > 0 ? T("metaJourney", { n, total: Content.JOURNEY_TOTAL }) : "", act: () => openMode("journey") },
     { id: "mode-daily", title: T("dailySteep"), desc: T("dailyDesc"), meta: streak > 0 ? T("metaStreak", { n: streak }) : "", act: () => openMode("daily") },
     { id: "mode-practice", title: T("practice"), desc: T("practiceDesc"), act: () => openMode("practice") },
     { id: "mode-challenge", title: T("challenge"), desc: T("challengeDesc"), act: () => openMode("challenge") },
@@ -424,7 +433,7 @@ function modesScreen(w: number): void {
 // -- setup lists (main.js _openMode)
 interface Item { id: string; label: string; meta?: string; stars?: string; disabled?: boolean }
 interface Group { heading?: string; items: Item[] }
-function setupSpec(mode: string): { title: string; blurb: string; groups: Group[] } {
+function setupSpec(mode: string): { title: string; blurb: string; detail?: string; groups: Group[] } {
   const doc = platform.store.doc;
   switch (mode) {
     case "learn": return { title: T("learn"), blurb: T("learnBlurb"), groups: [{ items: Content.LESSONS.map((l) => ({
@@ -432,25 +441,45 @@ function setupSpec(mode: string): { title: string; blurb: string; groups: Group[
     })) }] };
     case "journey": {
       const prog = doc.progression.journey;
-      return { title: T("journey"), blurb: T("journeyBlurb"), groups: Content.JOURNEY_CHAPTERS.map((ch) => ({
+      const item = (stage: LevelDef, next = false): Item => {
+        const prev = Content.journeyLevelAt(stage.index - 1);
+        const unlocked = prev === null || (prog[prev.id]?.stars ?? 0) > 0;
+        const stars = prog[stage.id]?.stars ?? 0;
+        return {
+          id: "journey:" + stage.id, label: `${levelName(stage)}${stage.mastery ? T("masteryTag") : ""}`,
+          stars: "★".repeat(stars), meta: next ? T("nextStage") : unlocked ? T("nTiles", { n: stage.config.triples * 3 }) : T("locked"), disabled: !unlocked,
+        };
+      };
+      const groups: Group[] = Content.JOURNEY_CHAPTERS.map((ch) => ({
         heading: ch.unlockTheme ? T("chapterUnlock", { chapter: chapterName(ch.id, ch.name), theme: themeName(ch.unlockTheme, Content.THEMES[ch.unlockTheme]?.name) }) : chapterName(ch.id, ch.name),
-        items: ch.stages.map((id) => {
-          const stage = Content.JOURNEY.find((s) => s.id === id)!;
-          const prev = stage.index > 0 ? prog[Content.JOURNEY[stage.index - 1]!.id] : { stars: 1 };
-          const rec = prog[id];
-          const unlocked = (prev?.stars ?? 0) > 0;
-          return {
-            id: "journey:" + id, label: `${levelName(stage)}${stage.mastery ? T("masteryTag") : ""}`,
-            stars: rec && rec.stars > 0 ? "★".repeat(rec.stars) : "", meta: unlocked ? T("nTiles", { n: stage.config.triples * 3 }) : T("locked"), disabled: !unlocked,
-          };
-        }),
-      })) };
+        items: ch.stages.map((id) => item(Content.journeyLevelById(id)!)),
+      }));
+      const firstExtra = Content.JOURNEY.length;
+      if ((prog[Content.JOURNEY[firstExtra - 1]!.id]?.stars ?? 0) > 0) {
+        let current = firstExtra;
+        for (const [id, record] of Object.entries(prog)) {
+          if (record.stars < 1 || !id.startsWith("j-extra-")) continue;
+          const stage = Content.journeyLevelById(id);
+          if (stage) current = Math.max(current, stage.index + 1);
+        }
+        const end = Math.min(current + 3, Content.JOURNEY_TOTAL);
+        const start = Math.max(firstExtra, end - 8);
+        const items = [];
+        for (let i = start; i < end; i++) items.push(item(Content.journeyLevelAt(i)!, i === current));
+        groups.unshift({ items });
+      }
+      return { title: T("journey"), blurb: T("journeyBlurb"), groups };
     }
     case "daily": {
-      const local = Content.dailyLevel(Content.todayUTC(platform.now()));
+      const date = Content.todayUTC(platform.now());
+      const local = Content.dailyLevel(date);
       const day = local.day ?? "";
       const h = doc.daily.history[day];
-      return { title: T("dailySteep"), blurb: T("dailyBlurb"), groups: [{ items: [{
+      const pack = symbolPackFor(date);
+      const packName = pack === "classic" ? T("palDefault") : themeName(pack);
+      const clock = (local.config.timeLimitMs ?? 0) * (settings().timingAssist ? 1.5 : 1);
+      const detail = `${T("clockT", { time: fmtMs(clock) })} · ${packName}`;
+      return { title: T("dailySteep"), blurb: T("dailyBlurb"), detail, groups: [{ items: [{
         id: "daily:play", label: h ? T("playAgain", { day }) : T("playToday", { day }),
         meta: h ? T("bestToday", { score: h.score, status: h.status === "won" ? T("statusWon") : T("statusLost") }) : T("dailyMeta", { n: local.config.triples * 3 }),
       }] }] };
@@ -473,6 +502,7 @@ function setupScreen(w: number, L: Layout): void {
   const mode = app.setupMode ?? "learn";
   const spec = setupSpec(mode);
   ui.style(__l10nStyle("h1")).id("setup-h").label(spec.title);
+  if (spec.detail) para(spec.detail, w, "chapter", "setup-detail");
   para(spec.blurb, w, "dim", "setup-blurb");
   const list = (lw: number): void => {
     ui.column("setup-list", () => {
@@ -562,7 +592,7 @@ function helpScreen(w: number): void {
   button({ id: "btn-help-back", text: T("back"), act: () => nav("back") });
 }
 const ROW_KEYS: Record<string, string> = { triples: "scoreTriples", combo: "scoreCombo", slots: "scoreSlots", time: "scoreTime" };
-function resultsScreen(w: number): void {
+function resultsScreen(w: number, showActions: boolean): void {
   const r = resultsSpec();
   if (!r) return;
   ui.style(__l10nStyle("h1")).id("results-h").label(r.won ? T("tableCleared") : T("roundOver"));
@@ -583,6 +613,11 @@ function resultsScreen(w: number): void {
     ui.column(`ach-${i}`, () => para(T("achievementLine", { name: a.name, desc: a.description }), w - 30, "ach-text"), { style: "ach" });
   }
   para(r.board.platform ? S(r.board.key, r.board.vars) : T(r.board.key), w, "dim", "results-board");
+  if (showActions) resultsActions(w);
+}
+function resultsActions(w: number): void {
+  const r = resultsSpec();
+  if (!r) return;
   flow("results-actions", [
     { id: "btn-results-retry", text: T("retry"), act: retry },
     { id: "btn-results-next", text: r.nextLabel, style: "btn-primary", act: next },

@@ -17,17 +17,17 @@ export interface Tile { id: string; sym: string; gx: number; gy: number; z: numb
 export interface TrayEntry { id: string; sym: string }
 export interface ScoreParts { triples: number; base: number; comboBonus: number; slotBonus: number; timeBonus: number; total: number }
 export interface State {
-  tiles: Tile[]; tray: TrayEntry[]; trayCapacity: number; turn: number; moves: number; elapsedMs: number;
+  tiles: Tile[]; tray: TrayEntry[]; trayCapacity: number; turn: number; moves: number; elapsedMs: number; undosUsed: number;
   status: "active" | "won" | "lost"; terminalReason: string | null; score: ScoreParts;
   limits: { moveLimit: number | null; timeLimitMs: number | null }; parMs: number | null;
-  assists: { undo: boolean; hint: boolean; timingAssist: boolean };
+  assists: { undo: boolean; hint: boolean; timingAssist: boolean; trayTakeBack?: boolean };
 }
 export interface RulesEvent { type: string; tileId?: string; sym?: string; insertAt?: number; tileIds?: string[]; chain?: number; reason?: string }
 export interface LevelConfig { triples: number; maxLayers: number; trayCapacity?: number; timeLimitMs?: number | null; moveLimit?: number | null; undo?: boolean; hints?: boolean; ranked?: boolean }
 export interface LevelDef {
   id: string; kind: string; name: string; theme: string; seed: string; config: LevelConfig;
   chapter?: string; chapterName?: string; stageIndex?: number; index: number; mastery?: boolean; day?: string; blurb?: string;
-  tiles?: Tile[];
+  tiles?: Tile[]; pack?: string;
 }
 export interface Level extends LevelDef { tiles: Tile[]; symbolIds: string[]; parMs: number | null; star: [number, number] }
 export interface LessonStep { id: string; text: string; require?: { select?: string; selectSym?: string; event?: string; invalid?: string } }
@@ -77,6 +77,7 @@ interface EngineApi {
 }
 interface ContentApi {
   JOURNEY: LevelDef[]; JOURNEY_CHAPTERS: { id: string; name: string; stages: string[]; unlockTheme?: string }[];
+  JOURNEY_TOTAL: number; journeyLevelAt(index: number): LevelDef | null; journeyLevelById(id: string): LevelDef | null;
   LESSONS: Lesson[]; CHALLENGES: LevelDef[]; PRACTICE_DIFFICULTIES: { id: string; name: string; config: LevelConfig }[];
   THEMES: Record<string, Theme>; ACHIEVEMENTS: { key: string; name: string; description: string }[];
   practiceLevel(id: string, seed: string): LevelDef; dailyLevel(d: Date): LevelDef; todayUTC(d: Date): Date;

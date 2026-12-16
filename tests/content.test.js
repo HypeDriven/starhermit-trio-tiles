@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   JOURNEY,
+  JOURNEY_TOTAL,
+  journeyLevelAt,
+  journeyLevelById,
   CHALLENGES,
   PRACTICE_DIFFICULTIES,
   LESSONS,
@@ -15,7 +18,9 @@ import {
 } from '../js/rules/content.js';
 import { validateLevel, generateLayout, SHAPES, SYMBOLS } from '../js/rules/layout.js';
 import { solve } from '../js/rules/solver.js';
-import { createGame } from '../js/rules/engine.js';
+import { computeExposure, createGame, legalActions, STEP_MS } from '../js/rules/engine.js';
+import { displaySymbol, symbolPackFor } from '../js/rules/symbol-packs.js';
+import { Session } from '../js/session/session.js';
 
 test('journey ships 48 stages across 6 chapters with mastery gates', () => {
   assert.equal(JOURNEY.length, 48);
@@ -32,6 +37,66 @@ test('every journey stage generates a valid, solvable layout', { timeout: 120000
     assert.ok(level.parMs >= 30000, `${stage.id} has bounded duration`);
     assert.ok(level.difficulty >= 1 && level.difficulty <= 5, stage.id);
   }
+});
+
+test('Journey continues past the authored finale with layered landscapes', () => {
+  assert.equal(journeyLevelAt(47).id, 'j6-8');
+  assert.equal(journeyLevelAt(48).id, 'j-extra-49');
+  assert.ok(JOURNEY_TOTAL >= 4000);
+  assert.equal(journeyLevelAt(JOURNEY_TOTAL), null);
+  assert.equal(journeyLevelById('j-extra-48'), null);
+  for (const index of [48, 52, 155, 1000, JOURNEY_TOTAL - 1]) {
+    const def = journeyLevelAt(index);
+    const level = materializeLevel(def);
+    assert.deepEqual(journeyLevelById(def.id), def);
+    assert.ok(level.metrics.solvable);
+    assert.ok(computeExposure(level).blockers.size > 0);
+    if (def.theme === 'rainforest') assert.ok(level.metrics.layers >= 3);
+    else assert.equal(level.metrics.layers, 2);
+  }
+});
+
+test('whole symbol sets rotate at the UTC fortnight boundary', () => {
+  const classic = symbolPackFor(new Date('2026-01-18T23:59:59.999Z'));
+  const coast = symbolPackFor(new Date('2026-01-19T00:00:00Z'));
+  const rainforest = symbolPackFor(new Date('2026-02-02T00:00:00Z'));
+  assert.equal(symbolPackFor(new Date('2026-02-01T23:59:59.999Z')), coast);
+  assert.deepEqual([classic, coast, rainforest], ['classic', 'coast', 'rainforest']);
+  const faces = [classic, coast, rainforest].flatMap((pack) => SYMBOLS.map(({ id }) => displaySymbol(id, pack)));
+  assert.equal(new Set(faces).size, 36);
+  assert.equal(symbolPackFor(new Date('2026-02-16T00:00:00Z')), classic);
+});
+
+test('early Journey and Daily lose when the countdown reaches zero', () => {
+  for (const def of [JOURNEY[0], JOURNEY[8], JOURNEY[24], dailyLevel(new Date('2026-01-05'))]) {
+    const session = new Session(materializeLevel(def));
+    assert.ok(session.state.limits.timeLimitMs > 0);
+    session.submit({ type: 'tick', dt: session.state.limits.timeLimitMs - STEP_MS });
+    assert.equal(session.state.status, 'active');
+    session.submit({ type: 'tick', dt: STEP_MS });
+    assert.equal(session.state.status, 'lost');
+    assert.equal(session.state.terminalReason, 'time_limit');
+  }
+});
+
+test('Journey returns the latest remaining pick, preserving a cleared set and the clock', () => {
+  const tiles = ['leaf', 'sun', 'leaf', 'moon', 'moon', 'moon', 'leaf', 'sun', 'sun']
+    .map((sym, i) => ({ id: `tile-${i}`, sym, gx: i * 2, gy: 0, z: 0 }));
+  const def = { ...JOURNEY[0], tiles };
+  const session = new Session(def);
+  assert.equal(legalActions(session.state).canUndo, false);
+  assert.equal(session.submit({ type: 'undo' }).reason, 'undo_empty');
+  for (const tile of tiles.slice(0, 6)) assert.equal(session.submit({ type: 'select', tileId: tile.id }).ok, true);
+  assert.deepEqual(session.state.tray.map(({ id }) => id), ['tile-0', 'tile-2', 'tile-1']);
+  session.submit({ type: 'tick', dt: 2500 });
+  assert.equal(session.submit({ type: 'undo' }).ok, true);
+  assert.deepEqual(session.state.tray.map(({ id }) => id), ['tile-0', 'tile-1']);
+  assert.deepEqual(session.state.tiles[0], tiles[2]);
+  assert.equal(session.state.score.triples, 1);
+  assert.equal(session.state.elapsedMs, 2500);
+  assert.equal(legalActions(session.state).canUndo, false);
+  assert.equal(session.submit({ type: 'undo' }).reason, 'undo_disabled');
+  assert.equal(new Session(def).state.undosUsed, 0);
 });
 
 test('every challenge is valid and solvable', { timeout: 60000 }, () => {
@@ -132,8 +197,8 @@ test('achievements: five stable lowercase keys', () => {
   for (const a of ACHIEVEMENTS) assert.match(a.key, /^[a-z0-9_]+$/);
 });
 
-test('themes: five visual themes with full palettes', () => {
-  assert.equal(Object.keys(THEMES).length, 5);
+test('themes: seven visual themes with full palettes', () => {
+  assert.equal(Object.keys(THEMES).length, 7);
   for (const t of Object.values(THEMES)) {
     assert.ok(Number.isInteger(t.table) && Number.isInteger(t.tile) && Number.isInteger(t.ink), t.id);
   }

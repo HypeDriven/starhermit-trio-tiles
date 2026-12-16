@@ -22,6 +22,7 @@ import { Content, Engine, SessionClass, type Lesson, type Level, type LevelDef, 
 import * as audio from "./audio.ts";
 import * as hints from "./hint.ts";
 import { S, T, fmtMs, lessonText, levelName, symbolName, tn } from "./i18n.ts";
+import { symbolPackFor } from "../js/rules/symbol-packs.js";
 import * as platform from "./platform.ts";
 import { lookFor } from "./quality.ts";
 import * as render from "./render.ts";
@@ -128,7 +129,7 @@ export function setupPicked(id: string): void {
   const [kind, rest] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
   try {
     if (kind === "lesson") { startLesson(Content.LESSONS.find((l) => l.id === rest) ?? null); return; }
-    if (kind === "journey") { startLevel(Content.JOURNEY.find((s) => s.id === rest) ?? null, "journey"); return; }
+    if (kind === "journey") { startLevel(Content.journeyLevelById(rest), "journey"); return; }
     if (kind === "practice") { startLevel(Content.practiceLevel(rest, "p:" + Date.now()), "practice"); return; }
     if (kind === "challenge") { startLevel(Content.CHALLENGES.find((c) => c.id === rest) ?? null, "challenge"); return; }
     if (kind === "board") { showBoard(rest); return; }
@@ -150,7 +151,9 @@ function themeFor(level: Level | null): string {
 }
 /** main.js _startRound: materialize (validating) content, build the board and session, enter play. */
 export function startRound(def: LevelDef, mode: string, lesson: Lesson | null): void {
-  const level = (def.tiles ? def : Content.materializeLevel(def)) as Level;
+  const resolved = (def.tiles ? def : Content.materializeLevel(def)) as Level;
+  const date = resolved.day ? new Date(resolved.day + "T00:00:00Z") : platform.now();
+  const level = { ...resolved, pack: def.pack ?? (mode === "learn" ? "classic" : symbolPackFor(date)) };
   render.setTheme(themeFor(level));
   const s = settings();
   app.session = new SessionClass(level, { assists: { timingAssist: s.timingAssist } });
@@ -212,7 +215,7 @@ export function doHint(): void {
     if (!id) return;
     render.showHint(id);
     const tile = s.state.tiles.find((x) => x.id === id);
-    announce(T("hintTry", { symbol: tile ? symbolName(tile.sym) : "" }));
+    announce(T("hintTry", { symbol: tile ? symbolName(tile.sym, app.round?.level.pack) : "" }));
   });
   thinkingSince = asked;
 }
@@ -315,7 +318,7 @@ function resolveRound(): void {
     reasonText: won ? T("clearedIn", { level: levelName(level), time: fmtMs(state.elapsedMs), moves: state.moves }) : reasonTextFor(state.terminalReason),
     rows: breakdown.rows, total: breakdown.total, stars,
     achievements: unlocked.map((a) => { return { name: tn("achievements", `${a.key}.0`, a.name), description: tn("achievements", `${a.key}.1`, a.description) }; }),
-    board, nextLabel: mode === "journey" && won ? T("nextStage") : T("continue"),
+    board, nextLabel: mode === "journey" && won && level.index + 1 < Content.JOURNEY_TOTAL ? T("nextStage") : T("continue"),
   });
   resolved = spec;
   if (postLb) {
@@ -360,9 +363,9 @@ export function retry(): void {
 }
 export function next(): void {
   const r = app.round;
-  if (r && r.mode === "journey") {
-    const idx = Content.JOURNEY.findIndex((s) => s.id === r.level.id);
-    if (idx >= 0 && idx + 1 < Content.JOURNEY.length) { startRound(Content.JOURNEY[idx + 1]!, "journey", null); return; }
+  if (r && r.mode === "journey" && app.session?.state.status === "won") {
+    const stage = Content.journeyLevelAt(r.level.index + 1);
+    if (stage) { startRound(stage, "journey", null); return; }
   }
   goTitle();
 }
@@ -453,7 +456,7 @@ export function moveFocus(dir: number): void {
   const t = targets[app.focusIndex]!;
   render.setFocus(t.id);
   render.setHover(t.id);
-  announce(T("focusAnnounce", { symbol: symbolName(t.sym), layer: t.z + 1, i: app.focusIndex + 1, n: targets.length }));
+  announce(T("focusAnnounce", { symbol: symbolName(t.sym, app.round?.level.pack), layer: t.z + 1, i: app.focusIndex + 1, n: targets.length }));
 }
 function confirmFocus(): void {
   const targets = focusTargets();

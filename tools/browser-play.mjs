@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync, statSync, mkdirSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
+import { displaySymbol, symbolPackFor } from '../js/rules/symbol-packs.js';
 const args = process.argv.slice(2);
 const dir = resolve(args[0] && !args[0].startsWith('--') ? args[0] : '.');
 const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : def; };
@@ -110,10 +111,18 @@ for (const v of views.filter((x) => !process.env.VIEWS || process.env.VIEWS.spli
     const el = find(name);
     await el.waitFor({ timeout: 15000 });
     await settle();
-    const b = await el.boundingBox();
+    // On software GL a list can still be sliding in after `settle` gives up: wait for the target to hold still on screen.
+    let b = await el.boundingBox();
+    for (let t0 = Date.now(), since = Date.now(); Date.now() - t0 < 90000;) {
+      await page.waitForTimeout(500);
+      const c = await el.boundingBox();
+      if (c && b && c.x === b.x && c.y === b.y && c.y >= 0) { if (Date.now() - since > 4000) break; } else since = Date.now();
+      b = c;
+    }
     const before = await sig();
     await tapAt(b.x + b.width / 2, b.y + b.height / 2);
     await settle(before);
+    if (process.env.DEBUG_PRESS) console.log(`  [press ${name}] @${Math.round(b.x + b.width / 2)},${Math.round(b.y + b.height / 2)} changed=${(await sig()) !== before} now=${(await snap()).split('\n').slice(0, 4).join(' | ')}`);
   };
   let reached = false;
   const targetsOf = (state) => {
@@ -132,10 +141,12 @@ for (const v of views.filter((x) => !process.env.VIEWS || process.env.VIEWS.spli
       await shot('stage-1');
       const level = C.materializeLevel(C.JOURNEY[0]);
       const sess = new Session(level);
+      const pack = symbolPackFor(new Date());
       for (const [n, id] of winLine(level).entries()) {
         const list = targetsOf(sess.state);
         const k = list.findIndex((t) => t.id === id);
-        await press(`${NAMES[list[k].sym]} tile, layer ${list[k].z + 1}, ${k + 1} of ${list.length}. Enter to pick.`);
+        const name = NAMES[displaySymbol(list[k].sym, pack)];
+        await press(`${name} tile, layer ${list[k].z + 1}, ${k + 1} of ${list.length}. Enter to pick.`);
         await page.waitForTimeout(350);
         if (n === 4) await shot('stage-1-tray');
         sess.submit({ type: 'select', tileId: id });

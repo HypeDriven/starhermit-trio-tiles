@@ -15,7 +15,7 @@ export const BUILD_ID = '1.0.0';
 export const RULESET_STANDARD = 'standard-v1';
 
 // ---------------------------------------------------------------------------
-// Themes — five original visual themes (cosmetic only, never rules)
+// Themes — visual palettes (cosmetic only)
 // ---------------------------------------------------------------------------
 
 export const THEMES = Object.freeze({
@@ -99,6 +99,20 @@ export const THEMES = Object.freeze({
     water: 0x5e3a2e,
     petal: 0xe09a6a,
   },
+  coast: {
+    id: 'coast', name: 'Coast',
+    sky: [0xeaf1d2, 0x92c8c4, 0x5c9f9d], fog: 0xc4ded4,
+    key: { color: 0xffeed5, intensity: 2.45 }, fill: { color: 0x8ec9d0, intensity: 0.7 },
+    table: 0x8a755d, tableTrim: 0x534d42, tile: 0xf6eace, tileSide: 0xcfb795,
+    ink: 0x25444a, accent: 0x318578, water: 0x43a1a7, petal: 0xf5a88e,
+  },
+  rainforest: {
+    id: 'rainforest', name: 'Rainforest',
+    sky: [0xc5dfba, 0x69a887, 0x315e55], fog: 0x9cc4aa,
+    key: { color: 0xffefca, intensity: 2.38 }, fill: { color: 0x679890, intensity: 0.72 },
+    table: 0x66543a, tableTrim: 0x403f2e, tile: 0xe9ecd5, tileSide: 0xb9bb8e,
+    ink: 0x2b4939, accent: 0x497249, water: 0x427a6b, petal: 0xeab589,
+  },
 });
 
 export const THEME_IDS = Object.freeze(Object.keys(THEMES));
@@ -158,10 +172,12 @@ function buildJourney() {
           symbolKinds,
           shape,
           maxLayers,
+          ...(ci === 0 && si === 3 ? { layered: true } : {}),
           scramble,
           trayCapacity: extra.trayCapacity ?? 7,
-          timeLimitMs: extra.timeLimitMs ?? null,
-          undo: false,
+          timeLimitMs: extra.timeLimitMs ?? (ci < 4 ? 120000 + triples * 9000 : null),
+          undo: true,
+          trayTakeBack: true,
           hints: true,
           ranked: true,
         },
@@ -172,6 +188,35 @@ function buildJourney() {
 }
 
 export const JOURNEY = Object.freeze(buildJourney());
+export const JOURNEY_TOTAL = JOURNEY.length + 4096;
+
+export function journeyLevelAt(index) {
+  if (!Number.isInteger(index) || index < 0 || index >= JOURNEY_TOTAL) return null;
+  if (index < JOURNEY.length) return JOURNEY[index];
+  const offset = index - JOURNEY.length;
+  const theme = Math.floor(offset / 4) % 2 === 0 ? 'coast' : 'rainforest';
+  const triples = 12 + (offset % 8) + (Math.floor(offset / 8) % 3);
+  const id = `j-extra-${index + 1}`;
+  return {
+    id, index, theme, version: CONTENT_VERSION, kind: 'journey',
+    name: `${THEMES[theme].name} ${index + 1}`,
+    seed: hashString(`trio:journey:${id}`),
+    config: {
+      triples, symbolKinds: Math.min(12, 7 + (offset % 6)), shape: theme,
+      maxLayers: theme === 'coast' ? 2 : 4,
+      scramble: 9 + (offset % 7), trayCapacity: 7,
+      timeLimitMs: offset % 4 === 3 ? 120000 + triples * 10500 : null,
+      undo: true, trayTakeBack: true, hints: true, ranked: true,
+    },
+  };
+}
+
+export function journeyLevelById(id) {
+  const extra = /^j-extra-([1-9][0-9]*)$/.exec(id);
+  if (!extra) return JOURNEY.find((stage) => stage.id === id) ?? null;
+  const index = Number(extra[1]) - 1;
+  return index >= JOURNEY.length ? journeyLevelAt(index) : null;
+}
 
 export const JOURNEY_CHAPTERS = Object.freeze(
   CHAPTERS.map((c, i) => ({
@@ -245,7 +290,7 @@ export function dailyLevel(date /* Date in UTC */) {
     config: {
       ...params,
       trayCapacity: 7,
-      timeLimitMs: null,
+      timeLimitMs: 120000 + params.triples * 10500,
       undo: false,
       hints: true,
       ranked: true,
@@ -369,7 +414,7 @@ export const LESSONS = Object.freeze([
       { id: 'e', sym: 'bloom', gx: 0, gy: 4, z: 0 },
     ],
     steps: [
-      { id: 'l3s1', text: 'Try to tap the shadowed wave under the blossom. It is covered!', require: { invalid: 'a' }, optional: true },
+      { id: 'l3s1', text: 'Try to tap the blank tile beneath the blossom.', require: { invalid: 'a' }, optional: true },
       { id: 'l3s2', text: 'Lift the blossom on top to free the tile beneath.', require: { select: 'top' } },
       { id: 'l3s3', text: 'The wave is uncovered now. Clear the rest of the table.', require: { event: 'win' } },
     ],
@@ -437,13 +482,20 @@ const materialCache = new Map();
  * defective content must never reach play silently.
  */
 export function materializeLevel(level) {
-  if (materialCache.has(level.id)) return materialCache.get(level.id);
+  const key = JSON.stringify([level.id, level.seed, level.config]);
+  const cached = materialCache.get(key);
+  if (cached) {
+    materialCache.delete(key);
+    materialCache.set(key, cached);
+    return { ...cached, ...level };
+  }
   const layout = generateLayout({
     seed: level.seed,
     triples: level.config.triples,
     symbolKinds: level.config.symbolKinds,
     shape: level.config.shape,
     maxLayers: level.config.maxLayers,
+    layered: level.config.layered,
     scramble: level.config.scramble,
     trayCapacity: level.config.trayCapacity ?? 7,
   });
@@ -468,7 +520,8 @@ export function materializeLevel(level) {
       validation.metrics.triples * 100 + Math.floor(validation.metrics.triples * 22) + 150,
     ],
   };
-  materialCache.set(level.id, out);
+  if (materialCache.size >= 64) materialCache.delete(materialCache.keys().next().value);
+  materialCache.set(key, out);
   return out;
 }
 

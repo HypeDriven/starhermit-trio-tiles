@@ -110,6 +110,7 @@ export function createGame(args) {
       undo: args.assists?.undo ?? false,
       hint: args.assists?.hint ?? true,
       timingAssist: args.assists?.timingAssist ?? false,
+      ...(args.assists?.trayTakeBack ? { trayTakeBack: true } : {}),
     },
     stats: { triplesCleared: 0, tilesCleared: 0 },
   };
@@ -164,10 +165,16 @@ export function legalActions(state) {
   return {
     status: 'active',
     selectable: exposed,
-    canUndo: state.assists.undo && state.moves > 0,
+    canUndo: undoReason(state) === null,
     canHint: state.assists.hint && state.tiles.length > 0,
     canResign: true,
   };
+}
+
+function undoReason(state) {
+  if (!state.assists.undo || (state.assists.trayTakeBack && state.undosUsed > 0)) return 'undo_disabled';
+  if (state.assists.trayTakeBack ? state.tray.length === 0 : state.moves === 0) return 'undo_empty';
+  return null;
 }
 
 /** Command validation. Returns {ok:true} or {ok:false, reason, message}. */
@@ -186,8 +193,8 @@ export function validateCommand(state, cmd) {
     }
     case 'undo': {
       if (state.status !== 'active') return fail('not_active');
-      if (!state.assists.undo) return fail('undo_disabled');
-      if (state.moves <= 0) return fail('undo_empty');
+      const reason = undoReason(state);
+      if (reason) return fail(reason);
       return { ok: true };
     }
     case 'hint': {

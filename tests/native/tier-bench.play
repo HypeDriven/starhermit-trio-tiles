@@ -11,10 +11,10 @@ frames 120
 measure start
 key KeyH 1
 frames 30
-click Koi tile, layer 1, 2 of 12.
+click tile, layer 1, 2 of 12.
 frames 30
-click Koi tile, layer 1, 2 of 11.
+click tile, layer 1, 2 of 11.
 frames 30
-click Koi tile, layer 1, 3 of 10.
+click tile, layer 1, 3 of 10.
 frames 500
 measure stop

@@ -7,6 +7,7 @@
 // Every string is drawn through T() each frame, so a change shows at once and
 // never restarts the round (what i18n.js's onLanguage re-rendering did).
 import {files, preferences, strings} from "starhermit:engine";
+import { displaySymbol } from "../js/rules/symbol-packs.js";
 
 // Locale tables are split per language. Only the player's fallback chain is
 // parsed and kept (en-US first, so it remains the default). Other locales stay
@@ -99,14 +100,19 @@ export function tn(group: string, id: string, fallback: string): string {
 }
 /** The engine's account strings (signIn, invite, inviteCopied, inviteLink, signedOut, leaderboard…). */
 export function S(key: string, vars?: Vars): string { return strings.t(`starhermit.${key}`, vars); }
-export const symbolName = (sym: string): string => tn("symbols", sym, sym);
+export function symbolName(sym: string, pack?: string): string {
+  const name = displaySymbol(sym, pack);
+  return tn("symbols", name, name);
+}
 export const themeName = (id: string, fallback?: string): string => tn("themes", id, fallback ?? id);
 export const chapterName = (id: string, fallback?: string): string => tn("chapters", id, fallback ?? id);
 /** i18n.js levelName. */
 export function levelName(level: LevelDef | null): string {
   if (!level) return "";
   switch (level.kind) {
-    case "journey": return T("journeyStage", { chapter: chapterName(level.chapter ?? "", level.chapterName), n: (level.stageIndex ?? 0) + 1 });
+    case "journey": return level.chapter
+      ? T("journeyStage", { chapter: chapterName(level.chapter, level.chapterName), n: (level.stageIndex ?? 0) + 1 })
+      : T("journeyStage", { chapter: themeName(level.theme), n: level.index + 1 });
     case "daily": return T("dailyName", { day: level.day ?? "" });
     case "challenge": return tn("challenges", level.id, level.name);
     case "learn": return tn("lessons", level.id, level.name);

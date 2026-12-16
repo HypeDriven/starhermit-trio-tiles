@@ -5,7 +5,7 @@
 **Genre:** Selection puzzle  
 **Players:** 1 player; optional asynchronous score comparison  
 **Targets:** desktop browsers, mobile browsers, landscape and portrait where practical  
-**Rendering direction:** a StarHermit engine script game (TypeScript on the host API, engine 1.55.0, `engine.minor=55`): the table on `starhermit:scene`, the interface on `starhermit:ui`; played natively by the StarHermit client and in browsers by the engine's web runtime
+**Rendering direction:** a StarHermit engine script game (TypeScript on the host API, engine 1.62.0, `engine.minor=62`): the table on `starhermit:scene`, the interface on `starhermit:ui`; played natively by the StarHermit client and in browsers by the engine's web runtime
 
 ## 1. Product vision
 
@@ -27,6 +27,8 @@ The experience must be original. Do not copy names, layouts, characters, iconogr
 
 Move exposed tiles into a seven-slot tray; three identical symbols remove themselves.
 
+Covered tiles show blank backs. A face appears as soon as its last blocker leaves the board.
+
 The rules engine must represent legal actions independently from rendering. It must expose legal-action queries, deterministic resolution, serializable state, a monotonically increasing turn/tick number, and a terminal-state reason. Tutorials and hints call the same legal-action API used by play rather than duplicating rules.
 
 ### Core loop
@@ -35,13 +37,13 @@ The repeated loop is: **inspect exposed pieces, select one into the tray, resolv
 
 ### Scoring and victory
 
-Win by clearing the layout; lose when every tray slot is occupied without an immediate triple. Results show a component breakdown rather than one unexplained total. Store integers for score and simulation units; format values only in presentation. Ties use, in order: primary objective completion, fewer invalid actions, lower authoritative elapsed time, then stable session identifier.
+Win by clearing the layout. A full tray without an immediate triple or an expired countdown ends the round. Results show a component breakdown rather than one unexplained total. Store integers for score and simulation units; format values only in presentation. Ties use, in order: primary objective completion, fewer invalid actions, lower authoritative elapsed time, then stable session identifier.
 
 ### Modes
 
 - **Learn:** interactive lessons introduce one rule at a time and require the player to perform the action.
-- **Journey:** authored progression with gradually combined mechanics and periodic mastery stages.
-- **Daily:** one shared seed and ruleset per UTC day, synchronized to platform time.
+- **Journey:** 48 stages across six chapters lead to 4,096 seeded tables alternating between dunes and rainforest canopies. A clear unlocks the next stage. The first four chapters have countdowns, and each Journey stage permits one return of the most recent pick still in the tray. It keeps cleared triples and elapsed time intact.
+- **Daily:** one shared timed table and ruleset per UTC day, synchronized to platform time.
 - **Practice:** selectable difficulty, restart, undo where rules permit, and no effect on competitive rating.
 - **Challenge:** constrained goals such as move limits, speed targets, altered layouts, or restricted tools.
 - **Score chase:** asynchronous global and friends comparisons using validated seeds and rulesets.
@@ -53,6 +55,7 @@ Win by clearing the layout; lose when every tray slot is occupied without an imm
 - Difficulty is measured from solution depth, branching factor, time pressure, motor precision, hidden information, and recovery options—not merely larger numbers.
 - Introduce one new concept in isolation, combine it with one known concept, then test mastery before adding another.
 - Daily seeds are immutable after publication. If content is defective, mark the day excluded from ranking rather than silently replacing it.
+- Three carved symbol packs alternate on a fixed fourteen-day UTC schedule. A round keeps the pack selected at its start. Lessons use the original pack so that their instructions always match the board.
 
 ### Game-state model
 
@@ -172,7 +175,7 @@ The runtime's Options choose the graphics level (Auto from the device, render sc
 | Shading | Lambert | Standard | Physical | Physical |
 | Tile textures / bevel–corner segments / prop segments | 128 · 1/3 · 0.6× | 256 · 2/4 · 0.8× | 256 · 2/6 · 1× | 512 · 3/8 · 1.5× |
 
-Within a tier the particle multiplier grows with the level index (≤ 2×). The old per-category overrides are not offered. Reduced motion (the runtime's) stops petals, mist, islands, clouds and steam and shortens flights and bursts. The lacquer roughness grain is baked (`tools/bake-grain.mjs` → `assets/grain.png`; the per-pixel canvas loop is too slow natively). Teapot steam is additive soft points whose colour fades with life (engine points take no shader).
+Within a tier the particle multiplier grows with the level index (≤ 2×). The engine’s Custom mode can reduce individual scene effects. Reduced motion (the runtime's) stops petals, mist, islands, clouds and steam and shortens flights and bursts. The lacquer roughness grain is baked (`tools/bake-grain.mjs` → `assets/grain.png`; the per-pixel canvas loop is too slow natively). Teapot steam is additive soft points whose colour fades with life (engine points take no shader).
 
 ## 5. Technical architecture
 
@@ -208,7 +211,7 @@ No module may mutate rules state except through a validated command. Rendering c
 ## 6. StarHermit integration
 
 ### Packaging and launch
-- `starhermit.txt`: `launch=index.html` (the engine's web loader, written by `npm run package` with `starhermit-files.json`), `engine.entry=native/main.ts`, `engine.version=1.55.0`, `engine.minor=55`, capabilities platform, storage, clipboard; `server=score-script.js`.
+- `starhermit.txt`: `launch=index.html` (the engine's web loader, written by `npm run package` with `starhermit-files.json`), `engine.entry=native/main.ts`, `engine.version=1.62.0`, `engine.minor=62`, capabilities platform, storage, clipboard; `server=score-script.js`.
 - Controls: `control.*` actions focus_left/right/up/down (arrows), pick (Enter, Space, Numpad Enter), undo (U), hint (H), camera (C), pause (Esc); pads: D-pad / left stick focus, South picks, West hints, North undoes, right shoulder resets the camera, Start or East pauses. Players rebind in the runtime's Options. Pointer / touch: tap or click an uncovered tile (taps over 12 px or 600 ms are camera gestures and ignored; with Hold to confirm a 400 ms press picks); presses that start on the interface never reach the table (`ui.pointerCaptured()`).
 - Signed out the game makes no platform calls beyond the runtime's own; the Daily Steep's day comes from the platform clock (`serverNow`) when it answered, else the device's UTC date.
 
@@ -297,9 +300,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 <!-- regional-localization:end -->
 
-## Engine 1.55.0
+## Engine 1.62.0
 
-Browser play uses the WebGPU-only StarHermit 1.55.0 web runtime. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses StarHermit 1.62.0 on WebGPU, with WebGL 2 where the runtime falls back. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 The help screen replays through retained native UI while its contents, options, layout and key bindings are unchanged.
 
@@ -309,4 +312,4 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
-On engine 1.55.0 (host API minor 55), slow devices get the engine's resolution and quality budget at the lowest graphics levels.
+Engine API 1.62 exposes Auto and Custom graphics. Trio Tiles uses the active level for its shadow, ambient occlusion, bloom and tile-art budgets. The runtime applies Custom reductions, device-capped effect buffers, adaptive resolution and frame pacing.

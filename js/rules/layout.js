@@ -33,7 +33,7 @@ export const SYMBOLS = Object.freeze([
 
 export const SYMBOL_NAMES = Object.freeze(Object.fromEntries(SYMBOLS.map((s) => [s.id, s.name])));
 
-export const SHAPES = Object.freeze(['terrace', 'pagoda', 'garden', 'bridge', 'ring', 'spiral']);
+export const SHAPES = Object.freeze(['terrace', 'pagoda', 'garden', 'bridge', 'ring', 'spiral', 'coast', 'rainforest']);
 
 // ---------------------------------------------------------------------------
 // Shape templates
@@ -105,7 +105,13 @@ function ringPositions(c, r, ox, oy, z) {
  * Positions for a shape, ordered fill-first (lower layers, template order),
  * length ≥ count. Slicing to count is done by the caller.
  */
-export function shapePositions(shape, count, maxLayers = 3) {
+export function shapePositions(shape, count, maxLayers = 3, layered = false) {
+  if (shape === 'coast' || shape === 'rainforest') return landscapePositions(shape, count, maxLayers);
+  if (layered && shape === 'terrace' && maxLayers > 1) {
+    const cols = Math.ceil(count / 4);
+    const floor = rectPositions(cols, 3, 0, 0, 0);
+    return floor.concat(rectPositions(Math.max(0, count - floor.length), 1, 1, 0, 1));
+  }
   const base = Math.max(3, Math.ceil(Math.sqrt(count)) + 1);
   for (let size = base; size <= base + 6; size++) {
     const out = buildShape(shape, size, maxLayers);
@@ -114,6 +120,37 @@ export function shapePositions(shape, count, maxLayers = 3) {
   // Deterministic last resort: a plain wide terrace always fits.
   const cols = Math.ceil(count / 3);
   return rectPositions(cols, 3, 0, 0, 0);
+}
+
+function landscapePositions(shape, count, maxLayers) {
+  const coast = shape === 'coast';
+  const width = Math.ceil(Math.sqrt(count));
+  const floorCount = maxLayers === 1 ? count : Math.ceil(count * (coast ? 0.72 : 0.56));
+  const floor = Array.from({ length: floorCount }, (_, i) => {
+    const x = i % width;
+    const row = Math.floor(i / width);
+    const curve = Math.floor(Math.abs(x - (width - 1) / 2));
+    return coast
+      ? { gx: x * 2, gy: row * 2 + curve, z: 0 }
+      : { gx: x * 2, gy: row * 2 + (x % 3 === 2 ? 2 : 0), z: 0 };
+  });
+  // Raised dunes sit along the outer banks. Canopy tiers follow alternating
+  // columns into the middle and close over the path between trees.
+  let supports = [...floor].sort((a, b) => coast
+    ? Math.abs(b.gx - width + 1) - Math.abs(a.gx - width + 1) || a.gy - b.gy
+    : (a.gx % 4) - (b.gx % 4) || a.gy - b.gy);
+  const out = [...floor];
+  for (let z = 1; out.length < count && z < maxLayers; z++) {
+    const remaining = count - out.length;
+    const tierSize = coast || z === maxLayers - 1 ? remaining : Math.ceil(remaining * 0.68);
+    supports = supports.slice(0, tierSize).map(({ gx, gy }) => ({
+      gx: gx + (coast ? 0 : z % 2),
+      gy: gy + (coast ? 1 : 0),
+      z,
+    }));
+    out.push(...supports);
+  }
+  return out;
 }
 
 function buildShape(shape, size, maxLayers) {
@@ -261,7 +298,7 @@ export function generateLayout(cfg) {
   const maxAttempts = 48;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const rand = rulesStream(`${cfg.seed}:layout:${attempt}`);
-    const positions = shapePositions(cfg.shape, N, cfg.maxLayers ?? 3).slice(0, N);
+    const positions = shapePositions(cfg.shape, N, cfg.maxLayers ?? 3, cfg.layered).slice(0, N);
     const order = peelOrder(positions, rand);
     const stepOf = new Array(N);
     order.forEach((posIdx, step) => {
@@ -330,9 +367,7 @@ export function validateLevel(level, { solverBudget = 150_000 } = {}) {
   for (const [sym, n] of symCount) {
     if (n % 3 !== 0) issues.push(`symbol ${sym} appears ${n} times (not a multiple of three)`);
   }
-  if (!SYMBOL_NAMES[tiles[0]?.sym] && tiles.length > 0) {
-    if ([...symCount.keys()].some((s) => !SYMBOL_NAMES[s])) issues.push('unknown symbol id in layout');
-  }
+  if ([...symCount.keys()].some((s) => !Object.hasOwn(SYMBOL_NAMES, s))) issues.push('unknown symbol id in layout');
 
   let metrics = {
     tiles: tiles.length,

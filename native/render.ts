@@ -40,6 +40,7 @@ import { OffscreenCanvas } from "starhermit:canvas";
 import { Content, Engine, Rng, type Level, type RulesEvent, type State, type Stream, type Theme } from "./game.ts";
 import { PARTICLES, PARTICLE_POOL, particleCounts, type Look } from "./quality.ts";
 import * as Paint from "./paint.js";
+import { displaySymbol } from "../js/rules/symbol-packs.js";
 
 const P = Paint as unknown as {
   symbolColor(sym: string, palette: string): string;
@@ -194,10 +195,11 @@ type C2D = {
 };
 interface TexSet { map: Texture; bumpMap: Texture; color: Color }
 /** materials.js buildTileTextures. */
-function buildTileTextures(symbolIds: string[], palette: string, px: number): Map<string, TexSet> {
+function buildTileTextures(symbolIds: string[], palette: string, px: number, pack?: string): Map<string, TexSet> {
   const out = new Map<string, TexSet>();
   symbolIds.forEach((sym, i) => {
     const col = P.symbolColor(sym, palette);
+    const faceSymbol = displaySymbol(sym, pack);
     const face = cellCanvas(px);
     const f = face.ctx as unknown as C2D;
     const dish = f.createRadialGradient(T / 2, T / 2, T * 0.1, T / 2, T / 2, T * 0.72);
@@ -213,17 +215,17 @@ function buildTileTextures(symbolIds: string[], palette: string, px: number): Ma
     f.globalAlpha = 1;
     P.drawNotches(f, i, col);
     f.globalAlpha = 0.55;
-    P.drawSymbolGlyph(f, sym, { ink: "#2a1a10", accent: "#2a1a10", x: 3, y: 5 });
+    P.drawSymbolGlyph(f, faceSymbol, { ink: "#2a1a10", accent: "#2a1a10", x: 3, y: 5 });
     f.globalAlpha = 1;
-    P.drawSymbolGlyph(f, sym, { ink: col, accent: col });
+    P.drawSymbolGlyph(f, faceSymbol, { ink: col, accent: col });
     const bump = cellCanvas(px);
     const b = bump.ctx as unknown as C2D;
     b.fillStyle = "#808080";
     b.fillRect(0, 0, T, T);
     b.globalAlpha = 0.9;
-    P.drawSymbolGlyph(b, sym, { ink: "#303030", accent: "#303030", x: 3, y: 4 });
+    P.drawSymbolGlyph(b, faceSymbol, { ink: "#303030", accent: "#303030", x: 3, y: 4 });
     b.globalAlpha = 0.5;
-    P.drawSymbolGlyph(b, sym, { ink: "#e0e0e0", accent: "#e0e0e0", x: -2, y: -3 });
+    P.drawSymbolGlyph(b, faceSymbol, { ink: "#e0e0e0", accent: "#e0e0e0", x: -2, y: -3 });
     b.globalAlpha = 1;
     const map = new CanvasTexture(face.cv);
     map.colorSpace = SRGBColorSpace;
@@ -444,7 +446,7 @@ let tileKey = "";
 let fxRand: Stream = Rng.decorStream("fx");
 let hovered: string | null = null;
 let focused: string | null = null;
-type Tween = { t: number; dur: number; fn: (k: number) => void };
+type Tween = { t: number; dur: number; fn: (k: number) => void; tile?: TileRec };
 const tweens: Tween[] = [];
 
 const EASE = {
@@ -940,25 +942,25 @@ function rebuildTileMaterials(): void {
   for (const s of textureSets.values()) { s.map.dispose(); s.bumpMap.dispose(); }
   materialCache.forEach((m) => m.dispose());
   materialCache.clear();
-  textureSets = buildTileTextures(level.symbolIds, palette, look.budget.texture);
+  textureSets = buildTileTextures(level.symbolIds, palette, look.budget.texture, level.pack);
   for (const [, rec] of tiles) {
     if (rec.own) { (rec.mesh.material as Material).dispose(); rec.own = false; }
-    rec.mesh.material = materialFor(rec.sym, rec.exposed);
+    rec.mesh.material = materialFor(rec.sym, rec.exposed || rec.inTray);
   }
   if (hovered) { const h = hovered; hovered = null; setHover(h); }
 }
-function materialFor(sym: string, exposed: boolean): Material {
-  const key = sym + (exposed ? ":lit" : ":dim");
+function materialFor(sym: string, faceUp: boolean): Material {
+  const key = faceUp ? sym : ":back";
   const cached = materialCache.get(key);
   if (cached) return cached;
-  const set = textureSets.get(sym);
-  const color = new Color(exposed ? theme.tile : 0x9a8f7c);
+  const set = faceUp ? textureSets.get(sym) : undefined;
+  const color = new Color(faceUp ? theme.tile : 0x938878);
   const kind = look!.budget.material;
   const base = { color, map: set?.map ?? null, bumpMap: set?.bumpMap ?? null, bumpScale: 1.4, roughness: 0.55, metalness: 0.04, emissive: new Color(0x000000) };
   const mat = kind === "lambert"
     ? new MeshLambertMaterial({ color, map: base.map, bumpMap: base.bumpMap, bumpScale: 1.4, emissive: new Color(0x000000) })
     : tileDetail && kind === "physical"
-      ? new MeshPhysicalMaterial({ ...base, roughness: 0.5, roughnessMap: grainTexture, clearcoat: exposed ? 0.55 : 0.2, clearcoatRoughness: 0.28 })
+      ? new MeshPhysicalMaterial({ ...base, roughness: 0.5, roughnessMap: grainTexture, clearcoat: faceUp ? 0.55 : 0.2, clearcoatRoughness: 0.28 })
       : new MeshStandardMaterial(base);
   materialCache.set(key, mat);
   return mat;
@@ -980,7 +982,6 @@ export function buildBoard(lv: Level, state: State): void {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const t of lv.tiles) { minX = Math.min(minX, t.gx); maxX = Math.max(maxX, t.gx); minY = Math.min(minY, t.gy); maxY = Math.max(maxY, t.gy); }
   boardOffset = { x: (minX + maxX) / 4, y: (minY + maxY) / 4 };
-  textureSets = new Map();
   computeFitBox(lv);
   for (const t of lv.tiles) {
     const mesh = new Mesh(tileGeometry!, new MeshBasicMaterial());
@@ -1024,13 +1025,12 @@ function reconcile(state: State, instant: boolean): void {
   const onBoard = new Set(state.tiles.map((t) => t.id));
   const inTray = new Map(state.tray.map((e, i) => [e.id, i]));
   for (const [id, rec] of tiles) {
-    const was = rec.exposed;
     rec.exposed = exposedSet.has(id);
     rec.inTray = inTray.has(id);
     rec.cleared = !onBoard.has(id) && !inTray.has(id);
     if (rec.cleared) { rec.mesh.visible = false; continue; }
     rec.mesh.visible = true;
-    const want = materialFor(rec.sym, rec.exposed);
+    const want = materialFor(rec.sym, rec.exposed || rec.inTray);
     if (!rec.own && rec.mesh.material !== want) rec.mesh.material = want;
     if (rec.own && !rec.exposed) { (rec.mesh.material as Material).dispose(); rec.own = false; rec.mesh.material = want; }
     if (instant) {
@@ -1045,7 +1045,6 @@ function reconcile(state: State, instant: boolean): void {
         rec.mesh.scale.setScalar(1);
       }
     }
-    if (was !== rec.exposed && !instant) tween(rec.mesh.position, { y: rec.inTray ? rec.mesh.position.y : rec.home.y }, 0.18, EASE.outQuad);
   }
   updateTraySlots(state);
 }
@@ -1067,7 +1066,10 @@ export function applyEvents(events: RulesEvent[], state: State): void {
       case "pick": { const rec = tiles.get(ev.tileId!); if (rec) flyToTray(rec, ev.insertAt ?? 0, state); break; }
       case "triple": tripleBurst(ev, state); break;
       case "invalid": if (ev.tileId) invalidWiggle(ev.tileId); break;
-      case "undo": reconcile(state, true); break;
+      case "undo":
+        for (let i = tweens.length - 1; i >= 0; i--) if (tweens[i]!.tile) tweens.splice(i, 1);
+        reconcile(state, true);
+        break;
       case "win":
         anchorLocked = true;
         setAnchor("win");
@@ -1088,7 +1090,7 @@ function flyToTray(rec: TileRec, insertAt: number, state: State): void {
   const mesh = rec.mesh;
   const from = mesh.position.clone();
   const dur = reducedMotion ? 0.08 : 0.3, arcH = reducedMotion ? 0.1 : 1.4;
-  tweens.push({ t: 0, dur, fn: (t) => {
+  tweens.push({ t: 0, dur, tile: rec, fn: (t) => {
     const e = EASE.inOutCubic(t);
     mesh.position.copy(from).lerp(target, e);
     mesh.position.y += Math.sin(e * Math.PI) * arcH;
@@ -1109,18 +1111,14 @@ function tripleBurst(ev: RulesEvent, state: State): void {
     const rec = tiles.get(id);
     if (!rec) continue;
     const m = rec.mesh, s0 = m.scale.x;
-    tweens.push({ t: 0, dur: reducedMotion ? 0.05 : 0.25, fn: (t) => m.scale.setScalar(Math.max(0.001, s0 * (1 - EASE.outBack(t)))) });
+    tweens.push({ t: 0, dur: reducedMotion ? 0.05 : 0.25, tile: rec, fn: (t) => m.scale.setScalar(Math.max(0.001, s0 * (1 - EASE.outBack(t)))) });
   }
 }
 function invalidWiggle(id: string): void {
   const rec = tiles.get(id);
   if (!rec) return;
   const mesh = rec.mesh, x0 = mesh.position.x;
-  tweens.push({ t: 0, dur: reducedMotion ? 0.06 : 0.32, fn: (t) => { mesh.position.x = x0 + Math.sin(t * Math.PI * 6) * 0.05 * (1 - t); } });
-}
-function tween(v: Vector3, to: { y: number }, dur: number, ease: (k: number) => number): void {
-  const fy = v.y;
-  tweens.push({ t: 0, dur: Math.max(dur, 0.001), fn: (k) => { v.y = fy + (to.y - fy) * ease(k); } });
+  tweens.push({ t: 0, dur: reducedMotion ? 0.06 : 0.32, tile: rec, fn: (t) => { mesh.position.x = x0 + Math.sin(t * Math.PI * 6) * 0.05 * (1 - t); } });
 }
 function spawnBurst(origin: Vector3, color: Color, power: number): void {
   const b = bursts[burstIndex++ % bursts.length]!;
@@ -1188,7 +1186,9 @@ function setLift(id: string, on: boolean): void {
     rec.mesh.material = materialFor(rec.sym, rec.exposed);
     rec.own = false;
   }
-  tween(rec.mesh.position, { y: rec.home.y + (on ? 0.14 : 0) }, 0.12, EASE.outQuad);
+  const from = rec.mesh.position.y;
+  const to = rec.home.y + (on ? 0.14 : 0);
+  tweens.push({ t: 0, dur: 0.12, tile: rec, fn: (t) => { rec.mesh.position.y = from + (to - from) * EASE.outQuad(t); } });
 }
 function showTrayPreview(id: string): void {
   if (!lastState) return;

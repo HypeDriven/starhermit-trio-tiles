@@ -50,6 +50,7 @@ export class Session {
         undo: level.config.undo || !!opts.assists?.undo,
         hint: level.config.hints !== false,
         timingAssist,
+        trayTakeBack: level.config.trayTakeBack,
       },
       parMs: level.parMs ?? null,
     });
@@ -99,8 +100,23 @@ export class Session {
       this.seenCommandIds.add(cmd.id);
       if (!v.ok) return { ok: false, reason: v.reason, events: [{ type: 'invalid', reason: v.reason }], state: this.state };
       const current = this.state;
-      this.stack.pop();
-      const restored = deserializeState(serializeState(this.stack[this.stack.length - 1]));
+      let restored;
+      if (current.assists.trayTakeBack) {
+        const pending = new Set(current.tray.map(({ id }) => id));
+        const lastPick = this.commands.findLast((entry) => entry.type === 'select' && pending.has(entry.tileId));
+        const id = lastPick.tileId;
+        pending.delete(id);
+        const onBoard = new Set(current.tiles.map((tile) => tile.id));
+        onBoard.add(id);
+        restored = {
+          ...current,
+          tiles: this.level.tiles.filter((tile) => onBoard.has(tile.id)),
+          tray: current.tray.filter((entry) => pending.has(entry.id)),
+        };
+      } else {
+        this.stack.pop();
+        restored = deserializeState(serializeState(this.stack[this.stack.length - 1]));
+      }
       // Turn and undo count derive from the live state (the stack only tracks
       // select snapshots — ticks/hints advance the live turn past them), so
       // the turn number stays strictly monotonic across undo.
@@ -123,7 +139,7 @@ export class Session {
     }
 
     this.state = result.state;
-    if (cmd.type === 'select') this.stack.push(this.state);
+    if (cmd.type === 'select' && this.state.assists.undo && !this.state.assists.trayTakeBack) this.stack.push(this.state);
     this.commands.push(stripCommand(cmd));
     this._recordHash();
     this.events.push(...result.events);

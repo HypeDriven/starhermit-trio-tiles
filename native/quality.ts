@@ -5,8 +5,8 @@
 // multiplier scaled within the tier by the level's particle budget (at most 2×).
 // The runtime owns the rest of what the old Graphics section did: Auto and the
 // level choice, render scale and the pixel-ratio cap, adaptive resolution, the
-// frame-rate limit and readout. The old per-category overrides are not offered
-// (the runtime's Options choose a level).
+// frame-rate limit and readout. API 1.56 applies Custom reductions to the
+// effects requested here and caps their buffers to the device.
 import { levelSettings, type GraphicsLevel, type LevelSettings, type QualityTier } from "starhermit:engine";
 import type { AntialiasMode } from "starhermit:scene";
 
