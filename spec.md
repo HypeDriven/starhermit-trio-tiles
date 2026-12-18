@@ -5,7 +5,7 @@
 **Genre:** Selection puzzle  
 **Players:** 1 player; optional asynchronous score comparison  
 **Targets:** desktop browsers, mobile browsers, landscape and portrait where practical  
-**Rendering direction:** a StarHermit engine script game (TypeScript on the host API, engine 1.71.0, `engine.minor=70`): the table on `starhermit:scene`, the interface on `starhermit:ui`; played natively by the StarHermit client and in browsers by the engine's web runtime
+**Rendering direction:** a StarHermit engine script game (TypeScript on the host API, engine 1.72.0, `engine.minor=71`): the table on `starhermit:scene`, the interface on `starhermit:ui`; played natively by the StarHermit client and in browsers by the engine's web runtime
 
 ## 1. Product vision
 
@@ -211,7 +211,7 @@ No module may mutate rules state except through a validated command. Rendering c
 ## 6. StarHermit integration
 
 ### Packaging and launch
-- `starhermit.txt`: `launch=index.html` (the engine's web loader, written by `npm run package` with `starhermit-files.json`), `engine.entry=native/main.ts`, `engine.version=1.71.0`, `engine.minor=70`, capabilities platform, storage, clipboard; `server=score-script.js`.
+- `starhermit.txt`: `launch=index.html` (the engine's web loader, written by `npm run package` with `starhermit-files.json`), `engine.entry=native/main.ts`, `engine.version=1.72.0`, `engine.minor=71`, capabilities platform, storage, clipboard; `server=score-script.js`.
 - Controls: `control.*` actions focus_left/right/up/down (arrows), pick (Enter, Space, Numpad Enter), undo (U), hint (H), camera (C), pause (Esc); pads: D-pad / left stick focus, South picks, West hints, North undoes, right shoulder resets the camera, Start or East pauses. Players rebind in the runtime's Options. Pointer / touch: tap or click an uncovered tile (taps over 12 px or 600 ms are camera gestures and ignored; with Hold to confirm a 400 ms press picks); presses that start on the interface never reach the table (`ui.pointerCaptured()`).
 - Signed out the game makes no platform calls beyond the runtime's own; the Daily Steep's day comes from the platform clock (`serverNow`) when it answered, else the device's UTC date.
 
@@ -300,9 +300,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 <!-- regional-localization:end -->
 
-## Engine 1.71.0
+## Engine 1.72.0
 
-Browser play uses StarHermit 1.71.0 on WebGPU, with WebGL 2 where the runtime falls back. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses StarHermit 1.72.0 on WebGPU, with WebGL 2 where the runtime falls back. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 The help screen replays through retained native UI while its contents, options, layout and key bindings are unchanged.
 
@@ -312,4 +312,4 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
-Engine API 1.71 exposes Auto and Custom graphics. Trio Tiles uses the active level for its shadow, ambient occlusion, bloom and tile-art budgets. The runtime applies Custom reductions, device-capped effect buffers, adaptive resolution and frame pacing.
+Engine API 1.72 exposes Auto and Custom graphics. Trio Tiles uses the active level for its shadow, ambient occlusion, bloom and tile-art budgets. The runtime applies Custom reductions, device-capped effect buffers, adaptive resolution and frame pacing.
